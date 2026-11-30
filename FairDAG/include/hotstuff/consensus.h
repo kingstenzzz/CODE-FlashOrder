@@ -28,6 +28,7 @@
 #include "hotstuff/type.h"
 #include "hotstuff/entity.h"
 #include "hotstuff/crypto.h"
+#include "hotstuff/dag_augmented_fairdag_hs.h"
 
 namespace hotstuff {
 
@@ -49,6 +50,15 @@ class HotStuffCore {
     privkey_bt priv_key;            /**< private key for signing votes */
     std::set<block_t> tails;   /**< set of tail blocks */
     ReplicaConfig config;                   /**< replica configuration */
+    /* DAG-augmented FairDAG-HS adapter. HotStuff remains the QC/commit path;
+     * this adapter validates the committed-cut representation before the
+     * FairDAG-RL ordering core consumes local-order rows. */
+    dag_augmented_fairdag_hs::DagAugmentedFairDAGHS dag_adapter;
+    uint32_t dag_adapter_round = 0;
+    uint64_t dag_adapter_next_vertex_id = 1;
+    std::vector<uint64_t> dag_adapter_previous_vertices;
+    bytearray_t pending_dag_manifest;
+    bool dag_augmented_enabled = false;
     /* FairDAG-RL 排序核在提案路径 fairdag_rl_propose() 内（fairdag_rl_core.h，
      * 上游语义）；提交路径不再有独立的公平层成员（旧 FairDAGConsensus
      * 双重排序已移除）。 */
@@ -122,6 +132,11 @@ class HotStuffCore {
 
     /** FairDAG-RL: 执行一轮排序，收集所有副本的 OrderedList 并生成最终排序 **/
     std::vector<uint256_t> fairdag_rl_propose();                                // FairDAG-RL
+    /** Take the manifest generated for the next HotStuff proposal. */
+    bytearray_t take_pending_dag_manifest();
+    bool is_dag_augmented_enabled() const { return dag_augmented_enabled; }
+    std::uint64_t dag_vertex_id(std::uint32_t round,
+                                ReplicaID proposer) const;
 
     /** FairDAG-RL Initialization **/
     double get_solid_tx_threshold();

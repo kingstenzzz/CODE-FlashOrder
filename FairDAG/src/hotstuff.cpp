@@ -423,6 +423,15 @@ void HotStuffBase::do_vote(ReplicaID last_proposer, const Vote &vote) {
 // FairDAG-RL: 发送 LocalOrder 给指定的 Leader
 void HotStuffBase::do_send_local_order(ReplicaID proposer, const LocalOrder &local_order) {
     HOTSTUFF_LOG_DEBUG("[[do_send_local_order]] [R-%d] [L-%d] Sending local order", get_id(), proposer);
+    if (is_dag_augmented_enabled()) {
+        // DAG-augmented mode disseminates every replica's local-order vertex
+        // to all peers. HotStuff still chooses the proposer and commits the
+        // resulting cut; legacy mode remains leader-only below.
+        if (proposer == get_id())
+            process_local_order(local_order);
+        pn.multicast_msg(MsgLocalOrder(local_order), peers);
+        return;
+    }
     if (proposer == get_id())
     {
         // 如果自己是 Leader，直接处理
@@ -446,9 +455,12 @@ void HotStuffBase::process_local_order(const LocalOrder &local_order) {
     HOTSTUFF_LOG_INFO("[[process_local_order]] [R-%d] Majority reached, calling fairdag_rl_propose", get_id());
     auto cmds = fairdag_rl_propose();
         if (!cmds.empty()) {
-            pmaker->beat().then([this, cmds = std::move(cmds)](ReplicaID proposer) {
+            auto dag_manifest = take_pending_dag_manifest();
+            pmaker->beat().then([this, cmds = std::move(cmds),
+                                 dag_manifest = std::move(dag_manifest)](ReplicaID proposer) mutable {
                 if (proposer == get_id())
-                    on_propose(cmds, pmaker->get_parents());
+                    on_propose(cmds, pmaker->get_parents(),
+                               std::move(dag_manifest));
             });
         }
     }

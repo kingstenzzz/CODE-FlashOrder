@@ -67,6 +67,7 @@ add_library(hotstuff
     src/crypto.cpp
     src/entity.cpp
     src/consensus.cpp
+    src/dag_augmented_fairdag_hs.cpp
     src/fairdag_graph.cpp
     src/fairdag_consensus.cpp
     src/hotstuff.cpp

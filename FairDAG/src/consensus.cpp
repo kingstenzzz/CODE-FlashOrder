@@ -17,9 +17,11 @@
 
 #include <cassert>
 #include <chrono>
+#include <cstdlib>
 #include <map>
 #include <stack>
 #include <string>
+#include <utility>
 
 #include "hotstuff/util.h"
 #include "hotstuff/consensus.h"
@@ -71,6 +73,22 @@ bool HotStuffCore::on_deliver_blk(const block_t &blk) {
     for (const auto &hash: blk->parent_hashes)
         blk->parents.push_back(get_delivered_blk(hash));
     blk->height = blk->parents[0]->height + 1;
+
+    if (!blk->get_extra().empty()) {
+        std::uint32_t dag_round = 0;
+        std::uint64_t dag_digest = 0;
+        std::vector<std::uint64_t> dag_vertices;
+        std::string dag_error;
+        if (!dag_augmented_fairdag_hs::DagAugmentedFairDAGHS::validate_manifest(
+                blk->get_extra(), &dag_round, &dag_digest, &dag_vertices,
+                &dag_error)) {
+            throw HotStuffInvalidEntity("invalid DAG cut manifest: %s",
+                                        dag_error.c_str());
+        }
+        HOTSTUFF_LOG_INFO("[[dag_adapter]] validated manifest [R-%d] round=%u vertices=%zu digest=%llu",
+                          get_id(), dag_round, dag_vertices.size(),
+                          static_cast<unsigned long long>(dag_digest));
+    }
 
     if (blk->qc)
     {
@@ -211,12 +229,86 @@ std::vector<uint256_t> HotStuffCore::fairdag_rl_propose() {
     HOTSTUFF_LOG_INFO("[[fairdag_rl_propose]] [R-%d] START", get_id());
     auto propose_start_ts = std::chrono::steady_clock::now();
 
-    // 收集所有副本的 OrderedList (cmds + timestamps)，副本 ID 升序（确定性）
-    std::vector<OrderedList> ordered_lists = storage->collect_ordered_lists();
+    // Collect deterministic rows together with proposer IDs. Each row is
+    // represented as one vertex in the DAG-augmented adapter.
+    std::vector<std::pair<ReplicaID, OrderedList>> ordered_rows =
+        storage->collect_ordered_lists_with_ids();
 
-    if (ordered_lists.empty()) {
+    if (ordered_rows.empty()) {
         HOTSTUFF_LOG_INFO("[[fairdag_rl_propose]] [R-%d] No ordered lists collected", get_id());
         return std::vector<uint256_t>();
+    }
+
+    std::vector<uint64_t> current_vertices;
+    if (dag_augmented_enabled) {
+    auto tx_key = [](const uint256_t &tx) {
+        const std::string text = get_hex(tx);
+        uint64_t hash = 1469598103934665603ULL;
+        for (const unsigned char c : text) {
+            hash ^= c;
+            hash *= 1099511628211ULL;
+        }
+        return hash;
+    };
+
+    current_vertices.reserve(ordered_rows.size());
+    for (const auto &entry : ordered_rows) {
+        dag_augmented_fairdag_hs::DagVertex vertex;
+        vertex.vertex_id = dag_adapter_next_vertex_id++;
+        vertex.round = dag_adapter_round;
+        vertex.proposer_id = entry.first;
+        vertex.strong_parents = dag_adapter_previous_vertices;
+        for (const auto &tx : entry.second.cmds)
+            vertex.local_order.push_back(tx_key(tx));
+
+        std::string dag_error;
+        if (!dag_adapter.add_vertex(vertex, &dag_error) ||
+            !dag_adapter.certify_vertex(vertex.vertex_id, config.nmajority,
+                                        &dag_error)) {
+            HOTSTUFF_LOG_WARN("[[dag_adapter]] [R-%d] vertex=%llu rejected: %s",
+                              get_id(),
+                              static_cast<unsigned long long>(vertex.vertex_id),
+                              dag_error.c_str());
+            return std::vector<uint256_t>();
+        }
+        current_vertices.push_back(vertex.vertex_id);
+    }
+
+    dag_augmented_fairdag_hs::DagCut committed_cut;
+    std::string dag_error;
+    if (!dag_adapter.commit_cut(dag_adapter_round, current_vertices,
+                                &committed_cut, &dag_error)) {
+        HOTSTUFF_LOG_WARN("[[dag_adapter]] [R-%d] cut rejected: %s",
+                          get_id(), dag_error.c_str());
+        return std::vector<uint256_t>();
+    }
+    HOTSTUFF_LOG_INFO("[[dag_adapter]] [R-%d] cut round=%u vertices=%zu digest=%llu",
+                      get_id(), committed_cut.round,
+                      committed_cut.vertex_ids.size(),
+                      static_cast<unsigned long long>(committed_cut.digest));
+
+    // Canonical manifest carried in Block::extra. HotStuff still supplies the
+    // actual QC; the manifest makes the adapter's committed cut auditable.
+    pending_dag_manifest.clear();
+    auto append_u32 = [this](uint32_t value) {
+        for (int i = 0; i < 4; ++i)
+            pending_dag_manifest.push_back(
+                static_cast<uint8_t>((value >> (8 * i)) & 0xff));
+    };
+    auto append_u64 = [this](uint64_t value) {
+        for (int i = 0; i < 8; ++i)
+            pending_dag_manifest.push_back(
+                static_cast<uint8_t>((value >> (8 * i)) & 0xff));
+    };
+    pending_dag_manifest.push_back('D');
+    pending_dag_manifest.push_back('A');
+    pending_dag_manifest.push_back('G');
+    pending_dag_manifest.push_back(1);
+    append_u32(committed_cut.round);
+    append_u64(committed_cut.digest);
+    append_u32(static_cast<uint32_t>(committed_cut.vertex_ids.size()));
+    for (const auto vertex_id : committed_cut.vertex_ids)
+        append_u64(vertex_id);
     }
 
     const size_t nfaulty = config.nreplicas - config.nmajority;
@@ -225,8 +317,9 @@ std::vector<uint256_t> HotStuffCore::fairdag_rl_propose() {
     std::map<uint256_t, int> dense_id;
     std::vector<uint256_t> dense_cmd;
     std::vector<std::vector<int>> rows;
-    rows.reserve(ordered_lists.size());
-    for (const auto &ol : ordered_lists) {
+    rows.reserve(ordered_rows.size());
+    for (const auto &entry : ordered_rows) {
+        const auto &ol = entry.second;
         std::vector<int> row;
         row.reserve(ol.cmds.size());
         for (const auto &cmd : ol.cmds) {
@@ -278,7 +371,17 @@ std::vector<uint256_t> HotStuffCore::fairdag_rl_propose() {
              rows.size(), final_order.size(), total_ms);
     STAGE_PROF("fairness", 0, final_order.size(), total_ms * 1000.0);
 
+    if (dag_augmented_enabled) {
+        dag_adapter_previous_vertices = current_vertices;
+        ++dag_adapter_round;
+    }
     return final_order;
+}
+
+bytearray_t HotStuffCore::take_pending_dag_manifest() {
+    bytearray_t out;
+    out.swap(pending_dag_manifest);
+    return out;
 }
 
 block_t HotStuffCore::on_propose(const std::vector<uint256_t> &cmds,            // FairDAG-RL
@@ -432,6 +535,15 @@ bool HotStuffCore::on_receive_local_order(const LocalOrder &local_order, const s
 void HotStuffCore::on_init(uint32_t nfaulty, double fairness_parameter) {
     config.nmajority = config.nreplicas - nfaulty;
     config.fairness_parameter = fairness_parameter;
+    dag_adapter.configure(config.nreplicas, nfaulty, fairness_parameter);
+    dag_adapter_round = 0;
+    dag_adapter_next_vertex_id = 1;
+    dag_adapter_previous_vertices.clear();
+    pending_dag_manifest.clear();
+    const char *dag_env = std::getenv("FAIRDAG_DAG_AUGMENTED");
+    dag_augmented_enabled = dag_env != nullptr &&
+        (std::string(dag_env) == "1" || std::string(dag_env) == "ON" ||
+         std::string(dag_env) == "on" || std::string(dag_env) == "true");
     // FairDAG-RL 复现改造（2026-09-12）：排序核移至提案路径
     // fairdag_rl_propose()（上游语义 fairdag_rl_core.h，差分 361/361）。
     // 提交路径的 FairDAGConsensus 层已移除（伪 proposer 双重排序）。
@@ -441,6 +553,8 @@ void HotStuffCore::on_init(uint32_t nfaulty, double fairness_parameter) {
     HOTSTUFF_LOG_INFO("[[on_init]] [R-%d] nmajority = %lu, fairness_parameter = %f, solid_tx_threshold = %f, non_blank_tx_threshold = %f, tx_edge_threshold = %f",
         get_id(), config.nmajority, config.fairness_parameter,
         config.solid_tx_threshold, config.non_blank_tx_threshold, config.tx_edge_threshold);
+    HOTSTUFF_LOG_INFO("[[dag_adapter]] [R-%d] enabled=%d", get_id(),
+                      dag_augmented_enabled ? 1 : 0);
     b0->qc = create_quorum_cert(b0->get_hash());
     b0->qc->compute();
     b0->self_qc = b0->qc->clone();

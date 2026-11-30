@@ -385,6 +385,27 @@ class EntityStorage {
         return result;
     }
 
+    /**
+     * DAG-augmented FairDAG-HS: collect the same deterministic front rows
+     * together with their proposer IDs so the adapter can construct one DAG
+     * vertex per replica. The legacy row-only API remains unchanged.
+     */
+    std::vector<std::pair<ReplicaID, OrderedList>>
+    collect_ordered_lists_with_ids() {
+        std::vector<std::pair<ReplicaID, const OrderedList *>> picked;
+        for (auto &entry : ordered_list_cache) {
+            if (!entry.second.empty())
+                picked.emplace_back(entry.first, &entry.second.front());
+        }
+        std::sort(picked.begin(), picked.end(),
+                  [](const auto &a, const auto &b) { return a.first < b.first; });
+        std::vector<std::pair<ReplicaID, OrderedList>> result;
+        result.reserve(picked.size());
+        for (auto &p : picked)
+            result.emplace_back(p.first, *p.second);
+        return result;
+    }
+
     /** 弹出所有副本的 front OrderedList */
     void pop_all_front_ordered_lists() {
         std::vector<ReplicaID> to_erase;
