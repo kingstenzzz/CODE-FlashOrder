@@ -1,13 +1,16 @@
 # FlashOrder
 
-This repository includes four remote repositories.
+This repository includes the following implementations:
 
 * libhotstuff: The code base is taken from Hotstuff repository [libhotstuff](https://github.com/hot-stuff/libhotstuff.git) and added support for small-bank transactions.
 * themis: We have implemented Themis based on the algorithms given in the paper [Themis](https://www.cs.cornell.edu/~mahimna/themis.pdf). Along with that we have also added support for small-bank transactions.
 * rashnu: A high-performance fair ordering protocol designed and implemented by us with a small-bank transaction support.
 * flashorder: A high-performance fair ordering protocol designed and implemented by us with a small-bank transaction support.
+* FairDAG: A FairDAG-inspired ordering implementation on HotStuff with an optional experimental DAG adapter.
+* Auncle: An implementation of Auncel, a fair ordering protocol that uses weight-based pivots to linearize local transaction orders.
+* DoD: A HotStuff-based implementation of the DAG of DAGs ordering layer.
 
-The directory structure of all the four projects is the same.
+The projects use similar directory structures.
 
 # FlashOrder Motivation
 
@@ -16,9 +19,9 @@ FlashOrder is a practical high-performance fair ordering protocol. FlashOrder is
 # FlashOrder Installation
 
 ### Install from the repo
-* git clone https://github.com/kingstenzzz/FlashOrder-paper.git
-* cd FlashOrder-paper/
-* cd flashorder/
+* git clone https://github.com/kingstenzzz/CODE-FlashOrder.git
+* cd CODE-FlashOrder/
+* cd FlashOrder/
 
 ### Ensure openssl and libevent are installed on your machine, more specifically, you need:
 * CMake >= 3.9 (cmake)
