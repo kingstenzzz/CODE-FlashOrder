@@ -1,0 +1,4 @@
+# One replica per line: SSH_HOST EXPERIMENT_LAN_IP
+# Repeat a host for multiple replica processes on the same machine.
+# Replace these examples with actual allocation addresses.
+# replica-host.example 10.0.0.1

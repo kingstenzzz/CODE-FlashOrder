@@ -34,6 +34,12 @@ python3 "$root/DoD/scripts/gen_conf.py" --prefix hotstuff --ips "$ips" \
     --clinworker "${CLINWORKER:-4}" --repburst "${REPBURST:-1000}" \
     --cliburst "${CLIBURST:-1000}" --sb-users "${SB_USERS:-20}" \
     --sb-prob-choose_mtx "${SB_PROB:-0.9}" --sb-skew-factor "${SB_SKEW:-0.1}"
+if [[ ${NODE_SCALING_PROFILE:-0} == 1 ]]; then
+    printf 'base-timeout = 10.0\nimp-timeout = 60.0\n' >> hotstuff.conf
+    if [[ $protocol == FlashOrder ]]; then
+        printf 'fairness-parameter = %s\n' "${FAIRNESS_PARAMETER:-1.0}" >> hotstuff.conf
+    fi
+fi
 n=$(grep -c '^replica =' hotstuff.conf)
 expected=$(grep -cve '^[[:space:]]*$' "$ips")
 [[ "$n" -eq "$expected" ]] || { echo 'Configuration generation failed.' >&2; exit 1; }

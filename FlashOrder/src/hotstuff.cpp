@@ -16,6 +16,7 @@
  */
 
 #include <chrono>
+#include <cstdlib>
 #include "hotstuff/hotstuff.h"
 #include "hotstuff/client.h"
 #include "hotstuff/liveness.h"
@@ -520,6 +521,12 @@ void HotStuffBase::start(
 
     /* ((n - 1) + 1 - 1) / 3 */
     uint32_t nfaulty = peers.size() / 3;
+    if (const char *value = std::getenv("FLASHORDER_P_NFAULTY")) {
+        char *end = nullptr;
+        const unsigned long parsed = std::strtoul(value, &end, 10);
+        if (end != value && *end == '\0' && parsed < peers.size())
+            nfaulty = static_cast<uint32_t>(parsed);
+    }
     if (nfaulty == 0)
         LOG_WARN("too few replicas in the system to tolerate any failure");
     on_init(nfaulty, fairness_parameter, gen_param, network_param);

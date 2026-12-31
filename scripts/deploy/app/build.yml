@@ -1,0 +1,7 @@
+---
+- name: Configure protocol on remote host
+  ansible.builtin.command:
+    argv: [cmake, -S, "{{ hs_repo_dir }}", -B, "{{ hs_repo_dir }}", '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_SHARED=ON', '-DHOTSTUFF_PROTO_LOG=ON']
+- name: Build replica and client on remote host
+  ansible.builtin.command:
+    argv: [cmake, --build, "{{ hs_repo_dir }}", --target, "{{ exe_prefix }}-app", "{{ exe_prefix }}-client", -j, '4']

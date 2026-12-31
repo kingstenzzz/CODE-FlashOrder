@@ -1,0 +1,15 @@
+---
+- name: Stop only the process recorded for this run
+  ansible.builtin.shell: |
+    if [ ! -e "/proc/$RUN_PID/stat" ]; then exit 0; fi
+    state=$(awk '{print $3}' "/proc/$RUN_PID/stat")
+    if [ "$state" = Z ]; then exit 0; fi
+    test "$(readlink "/proc/$RUN_PID/cwd")" = "$RUN_CWD"
+    test "$(readlink "/proc/$RUN_PID/exe")" = "$RUN_EXE"
+    kill "$RUN_PID"
+  args:
+    executable: /bin/bash
+  environment:
+    RUN_PID: "{{ last_state['spawn_results'][inventory_hostname]['pid'] | string }}"
+    RUN_CWD: "{{ last_state['spawn_results'][inventory_hostname]['cwd'] }}"
+    RUN_EXE: "{{ last_state['spawn_results'][inventory_hostname]['cmd'].split()[0] }}"

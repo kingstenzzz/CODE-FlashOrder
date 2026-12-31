@@ -1,0 +1,118 @@
+---
+# Deploy an existing prepare_distributed.sh package. No processes are started.
+- name: Validate inventory and local package
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    replica_hosts: "{{ groups.get('replicas', []) }}"
+    client_hosts: "{{ groups.get('clients', []) }}"
+  tasks:
+    - name: Require a package and a single client
+      ansible.builtin.assert:
+        that:
+          - package_dir is defined
+          - package_dir is match('^/')
+          - replica_hosts | length >= 4
+          - client_hosts | length == 1
+          - replica_hosts | intersect(client_hosts) | length == 0
+        fail_msg: Specify an absolute package_dir, at least four replicas, and exactly one distinct client inventory entry.
+    - name: Validate indices and deployment paths
+      ansible.builtin.assert:
+        that:
+          - hostvars[item].replica_index is defined
+          - hostvars[item].replica_index | string is match('^(0|[1-9][0-9]*)$')
+      loop: "{{ replica_hosts }}"
+    - name: Check indices cover the package order
+      ansible.builtin.assert:
+        that:
+          - replica_hosts | map('extract', hostvars, 'replica_index') | map('int') | sort | list == range(0, replica_hosts | length) | list
+        fail_msg: Replica indices must be unique and contiguous starting at zero.
+    - name: Check package metadata
+      ansible.builtin.command:
+        argv: [cat, "{{ package_dir }}/run-info.txt"]
+      register: package_info
+      changed_when: false
+    - name: Ensure inventory matches generated package
+      ansible.builtin.assert:
+        that:
+          - "('replicas=' ~ (replica_hosts | length | string)) in package_info.stdout_lines"
+    - name: Inspect package directories
+      ansible.builtin.stat:
+        path: "{{ package_dir }}/replica-{{ hostvars[item].replica_index }}"
+      loop: "{{ replica_hosts }}"
+      register: package_replica_dirs
+    - name: Require all replica package directories
+      ansible.builtin.assert:
+        that: item.stat.isdir | default(false)
+      loop: "{{ package_replica_dirs.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+    - name: Inspect client package directory
+      ansible.builtin.stat:
+        path: "{{ package_dir }}/client"
+      register: package_client_dir
+    - name: Require client package directory
+      ansible.builtin.assert:
+        that: package_client_dir.stat.isdir | default(false)
+
+- name: Check remote destinations before copying
+  hosts: replicas:clients
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require an absolute dedicated remote run directory
+      ansible.builtin.assert:
+        that:
+          - remote_run_dir is defined
+          - remote_run_dir is match('^/[^/].*')
+          - remote_run_dir != '/tmp'
+          - "'..' not in remote_run_dir.split('/')"
+    - name: Set host-specific destination
+      ansible.builtin.set_fact:
+        deployment_dir: "{{ remote_run_dir }}/{{ 'replica-' ~ (replica_index | string) if inventory_hostname in groups['replicas'] else 'client' }}"
+    - name: Inspect destination
+      ansible.builtin.stat:
+        path: "{{ deployment_dir }}"
+      register: destination
+    - name: Refuse to overwrite existing deployment
+      ansible.builtin.assert:
+        that: not destination.stat.exists
+        fail_msg: "Destination {{ deployment_dir }} already exists; choose a fresh remote_run_dir."
+
+- name: Deploy packages and check runtime dependencies
+  hosts: replicas:clients
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Create private deployment directory
+      ansible.builtin.file:
+        path: "{{ deployment_dir }}"
+        state: directory
+        mode: '0700'
+    - name: Copy replica files
+      ansible.builtin.copy:
+        src: "{{ package_dir }}/replica-{{ replica_index }}/{{ item }}"
+        dest: "{{ deployment_dir }}/{{ item }}"
+        mode: "{{ '0755' if item == 'replica' else '0600' }}"
+      loop:
+        - replica
+        - hotstuff.conf
+        - "hotstuff-sec{{ replica_index }}.conf"
+      when: inventory_hostname in groups['replicas']
+    - name: Copy client files
+      ansible.builtin.copy:
+        src: "{{ package_dir }}/client/{{ item }}"
+        dest: "{{ deployment_dir }}/{{ item }}"
+        mode: "{{ '0755' if item == 'client' else '0600' }}"
+      loop: [client, hotstuff.conf]
+      when: inventory_hostname in groups['clients']
+    - name: Check shared library resolution
+      ansible.builtin.command:
+        argv:
+          - ldd
+          - "{{ deployment_dir }}/{{ 'replica' if inventory_hostname in groups['replicas'] else 'client' }}"
+      register: library_check
+      changed_when: false
+      failed_when: library_check.rc != 0 or 'not found' in library_check.stdout

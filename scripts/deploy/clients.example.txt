@@ -1,0 +1,2 @@
+# Replace this example with one SSH host per client.
+# client-host.example

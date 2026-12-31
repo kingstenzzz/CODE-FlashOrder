@@ -1,0 +1,20 @@
+---
+# Set these environment variables to your own allocation before running.
+ansible_connection: ssh
+ansible_user: "{{ lookup('env', 'DEPLOY_SSH_USER') }}"
+ansible_ssh_private_key_file: "{{ lookup('env', 'DEPLOY_SSH_KEY') }}"
+ansible_python_interpreter: /usr/bin/python3
+protocol: "{{ lookup('env', 'PROTOCOL') | default('FlashOrder', true) }}"
+project_root: "{{ lookup('env', 'PROJECT_ROOT') }}"
+remote_base: "{{ lookup('env', 'DEPLOY_REMOTE_BASE') }}"
+testbed_prefix: "{{ remote_base }}/testbed"
+hs_repo_dir: "{{ remote_base }}/{{ protocol }}"
+hs_local_repo_dir: "{{ project_root }}/{{ protocol }}"
+exe_prefix: "{{ 'flashorder-P' if protocol == 'FlashOrder' else 'libhotstuff' }}"
+replica_bin: "{{ hs_repo_dir }}/examples/{{ exe_prefix }}-app"
+client_bin: "{{ hs_repo_dir }}/examples/{{ exe_prefix }}-client"
+bin_name: "{{ exe_prefix }}-app"
+hs_conf_dir: conf
+hs_log_dir: log
+hs_base_conf: ./hotstuff.gen.conf
+hs_tls: false

@@ -1,8 +1,8 @@
 # DAG-augmented HotStuff with FairDAG-RL ordering
 
 > **Implementation status:** This document describes the intended design, not a
-> guarantee that every item below is implemented. Set `FAIRDAG_DAG_AUGMENTED=1`
-> on each replica to enable the experimental adapter (disabled by default).
+> guarantee that every item below is implemented. The experimental adapter is
+> enabled by default; set `FAIRDAG_DAG_AUGMENTED=0` on each replica to disable it.
 > The current proposal path constructs vertices from collected order rows and
 > passes a supporter count to the adapter; it does not verify independently
 > signed availability certificates. Ordering still uses the collected rows.
@@ -109,8 +109,9 @@ digest and is deterministic for the tuple:
 
 ## Current implementation status
 
-The structural adapter is enabled with `FAIRDAG_DAG_AUGMENTED=1` in the
-FairDAG-RL process environment. In that mode, the existing leader-side
+The structural adapter is enabled by default in the FairDAG-RL process.
+Set `FAIRDAG_DAG_AUGMENTED=0` on every replica to disable it, or set it to
+`1` to explicitly enable it. In that mode, the existing leader-side
 collection of replica local-order messages is represented as a deterministic
 multi-proposer vertex cut, validated by the adapter, and encoded in the
 HotStuff block `extra` manifest. Every receiving HotStuff process validates the

@@ -1,0 +1,2 @@
+# Replace this example with one SSH_HOST LAN_IP pair per replica.
+# replica-host.example 10.10.1.1

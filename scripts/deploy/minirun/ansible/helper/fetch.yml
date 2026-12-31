@@ -1,0 +1,11 @@
+---
+- name: fetch the remote files
+  block:
+    - synchronize:
+        archive: true
+        use_ssh_args: true
+        src: "{{ testbed }}"
+        dest: "{{ local_dir }}"
+        mode: pull
+  vars:
+    local_dir: "{{ (workdir, 'remote', inventory_hostname) | path_join }}"

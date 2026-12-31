@@ -1,0 +1,36 @@
+---
+- name: Validate remote build location and local source
+  ansible.builtin.assert:
+    that:
+      - protocol in ['FlashOrder', 'libhotstuff']
+      - remote_base is match('^/[^/].+')
+      - "'..' not in remote_base.split('/')"
+      - project_root is match('^/')
+      - ansible_user | length > 0
+      - ansible_ssh_private_key_file is match('^/')
+- name: Refuse to overwrite an existing source directory
+  ansible.builtin.stat:
+    path: "{{ hs_repo_dir }}"
+  register: existing_repo
+- ansible.builtin.assert:
+    that: not existing_repo.stat.exists
+    fail_msg: Choose a fresh DEPLOY_REMOTE_BASE; existing source directories are never replaced.
+- name: Create remote source directory
+  ansible.builtin.file:
+    path: "{{ hs_repo_dir }}"
+    state: directory
+    mode: '0700'
+- name: Copy source to remote hosts
+  ansible.posix.synchronize:
+    src: "{{ hs_local_repo_dir }}/"
+    dest: "{{ hs_repo_dir }}/"
+    archive: true
+    use_ssh_args: true
+    rsync_opts:
+      - '--exclude=.git'
+      - '--exclude=CMakeCache.txt'
+      - '--exclude=CMakeFiles'
+      - '--exclude=libsecp256k1-prefix'
+      - '--exclude=build'
+      - '--exclude=Makefile'
+      - '--exclude=cmake_install.cmake'

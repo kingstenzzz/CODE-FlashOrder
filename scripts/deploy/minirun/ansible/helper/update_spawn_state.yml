@@ -1,0 +1,15 @@
+---
+- name: save the state to state.json
+  hosts: localhost
+  tasks:
+    - set_fact:
+        all_results: {}
+    - name: Retain the PID for every host that actually started
+      set_fact:
+        all_results: "{{ all_results | combine({item: hostvars[item]['spawn_results']}) }}"
+      loop: "{{ groups[ngroup] }}"
+      when:
+        - hostvars[item]['spawn_results'] is defined
+        - hostvars[item]['spawn_results']['pid'] is defined
+    - set_fact:
+        cur_state: "{{ cur_state | combine({'spawn_results':all_results}) }}"

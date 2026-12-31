@@ -16,6 +16,7 @@
  */
 
 #include <cassert>
+#include <cstdlib>
 #include <random>
 #include <memory>
 #include <signal.h>
@@ -203,6 +204,12 @@ int main(int argc, char **argv) {
     double fairness_parameter = opt_fairness_parameter->get();
     // nfaulty = (replicas.size() - 1) / 4;
     nfaulty = (replicas.size() * ((2*fairness_parameter) -1))/4;
+    if (const char *value = std::getenv("FLASHORDER_P_NFAULTY")) {
+        char *end = nullptr;
+        const unsigned long parsed = std::strtoul(value, &end, 10);
+        if (end != value && *end == '\0' && parsed < replicas.size())
+            nfaulty = static_cast<uint32_t>(parsed);
+    }
     HOTSTUFF_LOG_INFO("nfaulty = %zu", nfaulty);
 
     HOTSTUFF_LOG_INFO("opt_sb_users = %ld, opt_sb_prob_choose_mtx = %f, opt_sb_skew_factor = %f", opt_sb_users->get(), opt_sb_prob_choose_mtx->get(), opt_sb_skew_factor->get());

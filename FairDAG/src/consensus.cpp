@@ -541,7 +541,7 @@ void HotStuffCore::on_init(uint32_t nfaulty, double fairness_parameter) {
     dag_adapter_previous_vertices.clear();
     pending_dag_manifest.clear();
     const char *dag_env = std::getenv("FAIRDAG_DAG_AUGMENTED");
-    dag_augmented_enabled = dag_env != nullptr &&
+    dag_augmented_enabled = dag_env == nullptr ||
         (std::string(dag_env) == "1" || std::string(dag_env) == "ON" ||
          std::string(dag_env) == "on" || std::string(dag_env) == "true");
     // FairDAG-RL 复现改造（2026-09-12）：排序核移至提案路径
