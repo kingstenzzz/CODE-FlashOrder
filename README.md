@@ -1,9 +1,6 @@
 # FlashOrder artifact
 
-This repository contains FlashOrder and several related implementations:
-`FlashOrder/`, `libhotstuff/`, `themis/`, `rashnu/`, `FairDAG/`, `Auncle/`,
-and `DoD/`. The instructions below build and run each implementation on one Linux machine. The `DoD/` implementation is a HotStuff-based
-comparison, with the limitations described in [DoD/README.md](DoD/README.md).
+This repository contains FlashOrder and comparison implementations: `libhotstuff/`, `themis/`, `rashnu/`, `FairDAG/`, `Auncle/`, and `DoD/`.
 
 ## Repository layout
 
@@ -19,9 +16,7 @@ comparison, with the limitations described in [DoD/README.md](DoD/README.md).
 
 # FlashOrder motivation
 
-FlashOrder implements transaction ordering for blockchain systems. This repository also includes comparison implementations. The instructions below describe installation and a local run, followed by preparation, deployment, and result collection for a multi-machine experiment.
-
-The local workflow starts nine replicas and one SmallBank client as a basic check. The paper evaluates up to 101 replicas and a 21-replica block-size sweep. This repository does not yet provide the code revisions, configurations, raw data, and plotting workflow for every figure, so these instructions alone do not reproduce all paper results.
+FlashOrder is a fair transaction ordering system for blockchains.
 
 # FlashOrder installation
 
@@ -48,13 +43,6 @@ cmake -S . -B . -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED=ON -DHOTSTUFF_PROTO_LO
 cmake --build . --target flashorder-P-app flashorder-P-client flashorder-P-keygen flashorder-P-tls-keygen -j 4
 ```
 
-The FlashOrder checkout tested was commit `7c71b7494d78773afbd6a705fc961762c1b0b2c6` plus
-the documentation and local-test changes described here. The build is in the
-source directory because an out-of-source build currently fails to find generated
-configuration headers. The explicit targets avoid an unrelated default build
-failure: `test_sorting_3way` references `Auncel/include`, while this repository
-uses `Auncle/`. OpenSSL 3 deprecation warnings can appear during compilation.
-
 # Reproducing the results
 
 ## Local runs
@@ -68,25 +56,11 @@ bash scripts/local_test.sh /tmp/flashorder-local-test
 python3 scripts/thr_hist.py < /tmp/flashorder-local-test/client.log
 ```
 
-The script uses a block size of 100 and writes generated configuration, test keys, nine replica logs, and a
-client log to the selected output directory. Use a new or empty output directory:
-it overwrites files with the same names there. It starts nine replicas, waits
-8 seconds, runs the client for up to 20 seconds, and stops the processes it
-started. On success it prints a completion summary and the log directory. If the script
-exits with an error, inspect `replica0.log` through `replica8.log` and
-`client.log` in that directory. Ports already in use can prevent startup.
-
-`thr_hist.py` prints counts in one-second intervals and two mean latencies in
-milliseconds: first for all observations, then after its IQR-based outlier removal. These values are local
-local-test observations, not the paper's reported results.
+The script runs nine replicas with block size 100 and a client for up to 20 seconds. Use a new or empty output directory; matching files are overwritten. It writes configuration, test keys, and logs. On failure, inspect `replica0.log`–`replica8.log` and `client.log`. `thr_hist.py` reports per-second completions and mean latency before and after IQR filtering. These are local test observations.
 
 ### Install and run other implementations
 
-The following commands are run from the repository root. They build only the
-programs needed for each local run. The builds write generated files and binaries
-inside the source trees; some paths are tracked in this checkout, so `git status`
-may show changes after building. Each local run uses the same ports, so run the
-protocols one at a time.
+From the repository root, build the programs needed for local runs. Builds write into the source trees and may change tracked files.
 
 ```bash
 for spec in 'libhotstuff libhotstuff libhotstuff' 'themis themis themis' \
@@ -111,27 +85,11 @@ bash scripts/protocol_local_test.sh Auncle /tmp/flashorder-auncle
 bash scripts/protocol_local_test.sh DoD /tmp/flashorder-dod
 ```
 
-The script also accepts `FlashOrder` after building it as described above. It
-uses the configuration generator in `DoD/scripts/gen_conf.py`, including for
-Rashnu and FairDAG, whose original generator is missing or an invalid link in
-this checkout. The local-test configuration uses nine local replicas, a round-robin
-pacemaker, a block size of 100, and a client with at most 1000 requests in
-flight. DoD's local test disables TLS on the replica transport. These
-are local checks, not matched paper experiments. For each command use a fresh
-output directory; generated configuration and logs with matching names are
-overwritten. See the local-run section above for runtime, success checks, logs,
-port requirements, and analysis. The same `FlashOrder/scripts/thr_hist.py` can
-analyze the resulting client logs.
+The script also accepts `FlashOrder` after building it above. It uses `DoD/scripts/gen_conf.py`, nine replicas, a round-robin pacemaker, block size 100, and at most 1000 in-flight requests. DoD disables replica transport TLS. Use a fresh output directory; `FlashOrder/scripts/thr_hist.py` analyzes client logs.
 
 ### Example local results
 
-The following are single runs on one Linux machine with nine local replicas,
-block size 100, one client, `--max-async 1000`, and a 20-second client window.
-TPS is the completed-record count divided by 20 seconds; latency is the mean
-of completed requests. No separate warm-up was used. These are local checks,
-not paper results or statistically validated comparisons.
-
-The analysis script outputs one-second completion counts and two mean latencies: all records, then after IQR-based outlier removal. The final interval may be partial.
+Single local runs: nine replicas, block size 100, one client, `--max-async 1000`, and 20 seconds, without a separate warm-up. Counts are per second; the two latencies are means before and after IQR filtering.
 
 **FlashOrder**
 
@@ -149,12 +107,7 @@ lat = 29.743ms
 lat = 29.252ms
 ```
 
-These runs used repository commit `8e4c71cdc655739fd144e49199026a22506dca88`
-with local test-script changes.
-
-## Remote experiments using the Order-Fairness steps
-
-This workflow follows the structure of Order-Fairness's `Rashnu/scripts/deploy/` using this repository's FlashOrder and HotStuff source code. The deployment files are ordinary files, not Git submodules. Before redistributing MiniRun, see `scripts/deploy/UPSTREAM.md`.
+## remote-test
 
 ### Step 1 - Environment and Dependencies
 
@@ -180,9 +133,7 @@ The remote base must be a dedicated absolute path. Setup refuses to replace an e
 
 #### Remote Environment
 
-The nine-replica check used CloudLab machines with Ubuntu 22.04. Each host needs Python 3, C++ build tools, CMake, OpenSSL, libuv and their development dependencies, plus SSH access from the control computer. The Ubuntu dependency command in the installation section is a starting point.
-
-Configure the experiment network so replicas can reach one another on the generated peer ports (starting at TCP 10000), and the client can reach all replica client ports (starting at TCP 20000). Allow SSH from the control computer. Use the actual generated ports, especially when multiple replicas share one machine; make firewall changes appropriate to your environment without interrupting SSH access.
+The nine-replica check used Ubuntu 22.04 on CloudLab. Each host needs the build dependencies above and SSH access. Allow the generated replica ports (starting at TCP 10000) and client ports (starting at TCP 20000).
 
 ### Step 2 - Generate the Deployment Setup
 
@@ -194,7 +145,7 @@ Configure the experiment network so replicas can reach one another on the genera
    ```
 
    Remove the example comments. Each replica line contains `SSH_HOST LAN_IP`; each client line contains one SSH host. Repeat a host to place multiple processes on the same machine, although sharing replica machines affects performance.
-2. If needed, adjust workload and protocol settings in `gen_all.sh`; the default profile is described in the node-scaling section below. SSH user, private key and paths are supplied by the environment variables above and read by `group_vars/all.yml`.
+2. If needed, adjust workload and protocol settings in `gen_all.sh`; the default profile is described in the performance-testing section below. SSH user, private key and paths are supplied by the environment variables above and read by `group_vars/all.yml`.
 3. Generate `nodes.ini` and `hotstuff.gen.*.conf`, then copy the selected source and build the replica and client on all remote hosts:
 
    ```bash
@@ -221,20 +172,19 @@ Optionally adjust `hotstuff.gen.conf` and `group_vars/clients.yml` before starti
 cat myrun1_cli/remote/*/log/stderr | python3 "$PROJECT_ROOT/FlashOrder/scripts/thr_hist.py"
 ```
 
-Run the protocols sequentially. For HotStuff, set `PROTOCOL=libhotstuff`, regenerate the configuration and run setup for that protocol, then use new run names. Never run experiments using the same ports at the same time.
+Run the protocols sequentially. For HotStuff, set `PROTOCOL=libhotstuff`, regenerate the configuration and run setup for that protocol, then use new run names.
 
 ### Other Notes
 
 - Each `new` command creates a local run directory containing its state and, after fetching, its logs. Use a new run name for each experiment and preserve the output.
 - `./run.sh check myrun1` checks the recorded replica processes. Stop the client and replicas before starting another run; the script does not detect all other runs using the same ports.
 - If a launch or stop fails, inspect the output and `state.json`, retry stopping recorded processes, and verify every affected host. A connection failure can leave a process running without a recorded PID. `reset` can remove the run's remote configuration and logs; collect any needed results before using it.
-- This adaptation changes paths, configuration generation, remote build targets, Ansible compatibility and process cleanup. It is not a claim that the two repositories' protocol implementations or historical results are identical.
 
-## Node scaling: FlashOrder and HotStuff
+## Performance testing: node count, block size, fairness, and workload
 
-The node-scaling script is included in this repository at `deploy/remote/remote-test.sh` and uses this repository's `FlashOrder/` and `libhotstuff/` source trees. Behavioral equivalence with historical experiment implementations has not been established.
+`deploy/remote/remote-test.sh` runs remote performance tests with configurable node count, block size, fairness, and SmallBank workload parameters.
 
-From the repository root, build FlashOrder and libhotstuff as described above. Install Ansible and NumPy, then prepare copies of `deploy/remote/replicas.example.txt`, `clients.example.txt`, and `settings.example.json` (the fields and host requirements are explained below). The replica file has one `SSH_HOST LAN_IP` pair per replica, in order; the client file has one SSH host. Set the SSH user, absolute private-key path, and a dedicated absolute `remote_run_dir` in the JSON. The key must already be authorized on every machine. Check SSH host keys and network reachability before running. Use machines with compatible shared libraries; the deployment checks them with `ldd`.
+Install Ansible and NumPy, then prepare copies of `deploy/remote/replicas.example.txt`, `clients.example.txt`, and `settings.example.json` (the fields and host requirements are explained below). The replica file has one `SSH_HOST LAN_IP` pair per replica, in order; the client file has one SSH host. Set the SSH user, absolute private-key path, and a dedicated absolute `remote_run_dir` in the JSON.
 
 ```bash
 # Use your own edited input files and an output path that does not yet exist.
@@ -243,24 +193,18 @@ bash deploy/remote/remote-test.sh \
   "21" /path/to/new-node-scaling-results 200 1.0 100000 0.9 0.5
 # After the output directory: block size, fairness, accounts, modifying probability, Zipf skew.
 # These numbers can be omitted from right to left; defaults are 200, 1.0, 100000, 0.9, 0.5.
-# Multiple sizes can be specified as "9 13 21" (provide at least 21 replica rows).
+# Multiple sizes can be specified as "9 13 21".
 ```
 
-For example, `"21" /path/to/another-new-output 100 0.8 10000 0.5 0.9` uses 21 replicas, block size 100, FlashOrder fairness 0.8, 10000 accounts, 50% modifying transactions and Zipf skew 0.9. Block size must be a positive integer, fairness in `(0.5, 1]`, accounts an integer of at least 10, modifying-transaction probability in `[0, 1]`, and Zipf skew in `(0, 1)`. The workload is SmallBank; these parameters adjust its distribution rather than select a different workload.
+For example, `"21" /path/to/another-new-output 100 0.8 10000 0.5 0.9` uses 21 replicas, block size 100, FlashOrder fairness 0.8, 10000 accounts, 50% modifying transactions and Zipf skew 0.9. Block size must be a positive integer, fairness in `(0.5, 1]`, accounts an integer of at least 10, modifying-transaction probability in `[0, 1]`, and Zipf skew in `(0, 1)`. The workload is SmallBank.
 
-Fairness is written to the FlashOrder replica and client configurations; HotStuff does not use it. Changing fairness also changes the FlashOrder client's reply threshold, so record it when comparing results. Script arguments override block size, fairness, and SmallBank parameters in the JSON; omitted arguments use script defaults. The script deploys existing binaries and does not change compile-time benchmark or logging options.
+Each protocol/size directory contains configuration, inventory, deployment package, `results/run-*/` logs, and `node_scaling_summary.csv`. Store the included test keys privately.
 
-Each size uses the first N replica rows, with one client, and runs FlashOrder then libhotstuff. The remaining profile sets workers 8/8/4, burst limits 1000, round-robin pacemaker, timeouts 10/60, 1000 in-flight requests, at most 200000 requests, client index 1 and client ID 0. Replica TLS is disabled as in the reference configuration. Replicas settle for 60 seconds and the client is stopped after at most 60 seconds. This is a bounded request experiment, not a guaranteed 30-second steady-state window; `DURATION=30` in the reference script is not used to stop its client.
+## Condorcet workload test
 
-Each protocol/size directory retains its generated configuration, inventory, local deployment package, `results/run-*/` logs and `node_scaling_summary.csv`. Test keys are included: keep the output on a filesystem that enforces private permissions. Some mounted filesystems ignore mode 0700; verify access before storing the output there. `tps_real` and `tps_span` are both completed records divided by the time between the first and last completion; `tps_burst` averages the one-second completion bins, including the last partial bin. `lat_avg_ms` uses the original IQR-filtered mean; `lat_p95_ms` uses all completion latencies. An order time of zero can mean no matching instrumentation, not necessarily zero work. One run is only a smoke test; repeat independently for performance conclusions.
+The Condorcet workload script is [`deploy/remote/run_condorcet_wan.sh`](deploy/remote/run_condorcet_wan.sh). It uses existing remote FlashOrder, Themis, and Rashnu builds; it does not build or deploy this repository's implementations.
 
-Adaptations: binaries are built on the control host and copied to each host instead of building remotely; processes and logs are isolated by run instead of using global `killall` and deleting existing logs. The client is bounded by a process timeout and logs are fetched after stopping replicas. These differences, build flags, TLS configuration, source revisions and host placement should be recorded when comparing to historical experiments.
-
-## Condorcet workload test guide
-
-The Condorcet workload script is [`deploy/remote/run_condorcet_wan.sh`](deploy/remote/run_condorcet_wan.sh). It uses existing remote FlashOrder, Themis, and Rashnu builds; it does not build or deploy this repository's implementations. Equivalence with this repository's implementations has not been established.
-
-Prepare four replica hosts and a separate client host with SSH access, the required remote builds and configuration tools, and the attack script's `mock_time.so` dependency. Configure the SSH user, key, remote project and library paths, and network interface for the deployment. The script temporarily applies network delay to replica interfaces and requires passwordless `sudo` for `tc`; check the existing network configuration before running.
+Prepare several replica hosts and a separate client host with SSH access, the required remote builds and configuration tools, and the attack script's `mock_time.so` dependency. Configure the SSH user, key, remote project and library paths, and network interface for the deployment. The script temporarily applies network delay to replica interfaces and requires passwordless `sudo` for `tc`; check the existing network configuration before running.
 
 From the repository root, replace the placeholders with your authorized hosts and settings:
 
@@ -274,13 +218,4 @@ ALGORITHMS="flashorder themis rashnu" GAMMAS_OVERRIDE="0.6 1.0" \
 CYCLES_OVERRIDE="3 10 20" bash deploy/remote/run_condorcet_wan.sh
 ```
 
-Set the protocol remote-directory overrides if the defaults do not match the deployment. Remote builds must have the directory layout and executable names expected by the script; the build instructions above do not by themselves supply those remote artifacts. The script runs a baseline and the selected attack configurations and automatically creates `r1-result/` for client logs and CSV files; no advance directory setup is needed. It cleans up the processes and network delay it started. If interrupted or a host becomes unreachable, verify cleanup on each host. Its fixed-window TPS and confirmed-request latency are not attack-only steady-state metrics; replica receive-order traces are needed to verify the intended cycle.
-
-# Other notes and reproduction scope
-
-To reproduce the paper's evaluation, the artifact needs, for each figure and
-table: the matching implementation and revision, system and workload parameters,
-exact commands and machine/network setup, raw inputs and outputs, and the
-analysis and plotting steps. Any historical or simulation results also need
-their matching scripts and data. Until those are supplied and independently run,
-the repository should not be described as fully reproducing the paper.
+Set remote-directory overrides if needed. The remote build must match the script's expected paths and executable names. Results are written to `r1-result/`.
