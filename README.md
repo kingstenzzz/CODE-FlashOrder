@@ -1,4 +1,4 @@
-# FlashOrder experiment code
+# FlashOrder
 
 This repository provides FlashOrder and related comparison implementations, along with scripts for local runs, remote deployment, and experiments.
 
